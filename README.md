@@ -6,14 +6,25 @@ An MIT-licensed CFD workbench with a Rust engine, an MCP server for Codex and a 
 
 ## SolidCraft and schematic controls
 
-Click **Geometry** in either schematic card or the toolbox to open [SolidCraft](https://github.com/tangency-labs/solidcraft) or bring its window forward. Install SolidCraft separately for CAD editing. The workbench does not yet import CAD models into OpenFOAM. The benchmark always uses its built-in channel.
+Click **Geometry** in either schematic card or the toolbox to open [SolidCraft](https://github.com/tangency-labs/solidcraft) or bring its window forward. Install SolidCraft separately for CAD editing. The default Couette benchmark uses a built-in channel. A separate pipe workflow reads real cylindrical fluid geometry from SolidCraft.
+
+### Pipe meshing
+
+1. Use **Tools → Pipe example** to copy the supplied 100 mm long, 20 mm diameter design to Geometry/Pipe.sc. Click Geometry to edit that copy. Alternatively choose **Link .sc file** once for your own local design. New saves in Geometry are detected while no file is linked. After launching CAD the workbench also checks SolidCraft's recent file list for new saves. If that list is unavailable use the file picker.
+2. Save the linked file in SolidCraft. The workbench polls once per second and calls solidcraft-cli export-snapshot. New saves clear the mesh check. Save As to a new path may require relinking. Install SolidCraft under Program Files/SolidCraft. Projects store the absolute CAD path, so keep that file with your project.
+3. Click **Mesh** or right-click **Mesh → Edit mesh**. Set axial and radial divisions and click **Generate Mesh**. The grid is a uniform axial–radial preview. Statistics come from blockMesh and checkMesh in a new runs/mesh-* directory. Inspect the actual cells in ParaView with case.foam. Mesh files and Check log open the generated artifacts.
+4. Only a single closed, straight cylindrical fluid volume with planar end caps is supported. A hollow pipe wall, assembly, sketch or elbow is rejected. The engine aligns the cylinder with X and models a 5° wedge with one circumferential cell. Boundary patches are inlet, outlet, wall, axis, front and back. This stage verifies the mesh only. No inlet speed or water properties are applied yet.
+
+![Meshing window](gui/meshing.png)
+
+Run SimCraftWorkbench.exe --pipe --mesh to open the example and generate a mesh. Run SimCraftWorkbench.exe --test PREFIX --mesh with a writable output prefix to test automatic CAD import, generation and invalidation after a 125 mm edit. The Rust CLI also accepts mesh followed by a JSON argument such as `{"kind":"pipe","length":100,"radius":10,"axial":100,"radial":20}` with dimensions in mm.
 
 Right-click Geometry to remove the channel or right-click another cell to remove the entire linked flow system. Delete selection and the Delete key also work outside text fields. Restore system brings the components back. Removing components blocks calculations and leaves project files, CAD files and solver runs intact.
 
 ## Windows desktop
 Run SimCraftWorkbench.exe from this folder with bin/simcraft.exe alongside it in bin. The desktop application uses WPF on .NET Framework 4.8 and calls the Rust CLI. Keep the folder writable. OpenFOAM requirements are below.
 
-Choose Mesh to change rows, then Setup for wall speed and kinematic viscosity. Apply commits the edits. Update Project runs the solver and opens Results. The linked schematic represents one fixed channel workflow. Green checks on input cells mean configured. Actual mesh generation and verification happen during Update Project. Save as stores the inputs and schematic state. Save before closing or switching cases. Latest result loads the most recent report from runs.
+For Couette flow, choose Mesh to change rows, then Setup for wall speed and kinematic viscosity. Apply commits the edits. Update Project runs the solver and opens Results. Green checks on input cells mean configured or verified. Actual mesh generation and verification happen during Update Project. Save as stores inputs and schematic state. Recheck the mesh after reopening. Save before closing or switching cases. Latest result loads the most recent report from runs.
 
 To build on Windows, run these commands from the repository in PowerShell.
 

@@ -1,4 +1,5 @@
 mod case;
+mod mesh;
 use serde_json::{Value, json};
 use solidcraft_mcp_server::{Info, Server, Tools, text_result};
 use std::{
@@ -219,7 +220,11 @@ fn main() -> Result<()> {
         .serve(io::stdin().lock(), io::stdout().lock())?;
     } else {
         let params = serde_json::from_str(&args.next().unwrap_or("{}".into()))?;
-        let v = engine.execute(&cmd, &params)?;
+        let v = if cmd == "mesh" {
+            mesh::generate(&engine.0, &params)?
+        } else {
+            engine.execute(&cmd, &params)?
+        };
         println!("{}", serde_json::to_string_pretty(&v)?);
         if v["passed"] == false {
             return Err("verification failed".into());
