@@ -19,7 +19,7 @@ partial class Workbench {
     int axial=100,radial=20;
     double length,radius;
     bool importing,meshing;
-    bool Pipe {get{return linked.Length>0;}}
+    bool Pipe {get{return archive||linked.Length>0;}}
     string Inbox {get{return Path.Combine(root,"Geometry");}}
     string MeshEngine {get{return Solver;}}
     readonly DispatcherTimer poll=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
@@ -30,7 +30,7 @@ partial class Workbench {
         poll.Start();
     }
     void Unlink(){
-        watchRecent=false;linked=meshDir=failure=quality="";length=radius=0;armed=DateTime.UtcNow;
+        archive=false;inlet=.0005;viscosity=1e-6;watchRecent=false;linked=meshDir=failure=quality="";length=radius=0;armed=DateTime.UtcNow;
     }
     string RecentSave(){
         var files=Directory.GetFiles(Inbox,"*.sc").ToList();
@@ -50,7 +50,7 @@ partial class Workbench {
     }
     bool watchRecent;
     async Task CheckSave(){
-        if(importing||meshing||busy||!geometryPresent||editor!=null&&!Pipe)return;
+        if(archive||importing||meshing||busy||!geometryPresent||editor!=null&&!Pipe)return;
         string file=Pipe?linked:null;
         if(!Pipe||watchRecent){
             string newer=null;try{newer=RecentSave();}catch(IOException){return;}
@@ -71,7 +71,7 @@ partial class Workbench {
             var output=proc.StandardOutput.ReadToEndAsync();var errors=proc.StandardError.ReadToEndAsync();
             if(!await Task.Run(()=>proc.WaitForExit(90000))){proc.Kill();throw new Exception("Operation timed out.");}
             string text=await output,err=await errors;
-            if(proc.ExitCode!=0)throw new Exception(err.Length>0?err:"Command failed.");
+            if(proc.ExitCode!=0&&!(args.StartsWith("pipe ")&&text.TrimStart().StartsWith("{")))throw new Exception(err.Length>0?err:"Command failed.");
             return text;
         }
     }
@@ -98,7 +98,7 @@ partial class Workbench {
     }
     async Task Import(string file){
         if(importing||busy||meshing)return;
-        importing=true;linked=file;stamp=File.GetLastWriteTimeUtc(file);watchRecent=false;
+        importing=true;archive=false;linked=file;stamp=File.GetLastWriteTimeUtc(file);watchRecent=false;
         meshDir=quality=failure="";length=radius=0;report=null;selected=0;
         string tmp=Path.Combine(Inbox,Guid.NewGuid()+".json");
         try{
@@ -122,7 +122,7 @@ partial class Workbench {
             Prop(p,"Fluid volume",Dimensions());Prop(p,"Model","Axisymmetric • 5°");
             Prop(p,"Mesh",meshDir==""?"Generate required":"Checked");
             p.Children.Add(Btn("E80A","Open meshing",OpenMesh));
-            p.Children.Add(T("Mesh only   •   Pipe flow solver pending",12));
+            p.Children.Add(T("Steady flow   •   Select Setup to configure",12));
         }else p.Children.Add(new TextBlock{Text=failure,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(8),Foreground=B("#ad431f")});
         p.Children.Add(Btn("E72B","Return to Couette",()=>{if(!busy&&!importing){Unlink();NewProject();}}));
     }
@@ -169,7 +169,7 @@ partial class Workbench {
         if(importing||meshing||editor==null)return;
         if(!Counts()){summary.Text=Pipe?"Axial 4–500, radial 3–128.":"Rows must be 8–64.";return;}
         if(Pipe&&(length<=0||File.GetLastWriteTimeUtc(linked)!=stamp)){summary.Text="Wait for a valid saved cylinder.";return;}
-        meshing=true;meshDir="";UpdateEditor();nx.IsEnabled=ny.IsEnabled=false;
+        meshing=true;report=null;meshDir="";UpdateEditor();nx.IsEnabled=ny.IsEnabled=false;
         try{
             string input=json.Serialize(new {kind=Pipe?"pipe":"channel",length,radius,axial,radial=Pipe?radial:rows});
             string text=await ExecFile(MeshEngine,"mesh \""+input.Replace("\"","\\\"")+"\"");
@@ -215,7 +215,7 @@ partial class Workbench {
         foreach(var field in new[]{nx,ny}){
             var r=Row();var k=T(field==nx?"Axial divisions":Pipe?"Radial divisions":"Rows");k.Width=127;r.Children.Add(k);
             field.Width=85;field.Padding=new Thickness(5);field.Margin=new Thickness(3);r.Children.Add(field);stack.Children.Add(r);
-            field.TextChanged+=(s,e)=>{meshDir="";if(Counts())UpdateEditor();else summary.Text="Invalid division count.";};
+            field.TextChanged+=(s,e)=>{meshDir="";report=null;if(Counts())UpdateEditor();else summary.Text="Invalid division count.";};
         }
         stack.Children.Add(Bar("Mesh statistics"));summary=T("",13,ink);summary.TextWrapping=TextWrapping.Wrap;summary.Margin=new Thickness(12);stack.Children.Add(summary);
         view=new Canvas{Background=new LinearGradientBrush(B("#accbef").Color,B("#f8fcff").Color,90),ClipToBounds=true};

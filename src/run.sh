@@ -10,3 +10,8 @@ if [ "$1" = run ] || [ "$1" = mesh ]; then
   icoFoam > solve.log 2>&1
   grep -q '^End' solve.log
 fi
+
+if [ "$1" = pipe ]; then
+  simpleFoam > solve.log 2>&1
+  grep -q '^End' solve.log
+fi

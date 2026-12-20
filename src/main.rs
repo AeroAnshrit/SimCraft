@@ -1,5 +1,6 @@
 mod case;
 mod mesh;
+mod pipe;
 use serde_json::{Value, json};
 use solidcraft_mcp_server::{Info, Server, Tools, text_result};
 use std::{
@@ -132,6 +133,7 @@ impl Engine {
             "doctor" => Ok(
                 json!({"executables":foam(&self.0,"doctor")?.lines().collect::<Vec<_>>(),"root":self.0}),
             ),
+            "pipe" => pipe::solve(&self.0, args),
             "couette" => {
                 if args
                     .as_object()
@@ -178,11 +180,12 @@ impl Engine {
 }
 impl Tools for Engine {
     fn instructions(&self) -> String {
-        "Run a startup Couette benchmark. Check passed and report numerical error. No arbitrary geometry support.".into()
+        "Run startup Couette or steady pipe flow. Check passed and report numerical error. No arbitrary geometry support.".into()
     }
     fn list(&mut self) -> Vec<Value> {
         vec![
             json!({"name":"doctor","description":"Check OpenFOAM v2406 tools","inputSchema":{"type":"object","properties":{},"additionalProperties":false}}),
+            json!({"name":"pipe","description":"Run a checked laminar axisymmetric OpenFOAM pipe case. Dimensions in mm, inlet in m/s, kinematic viscosity in m2/s. Returns profile and flow checks.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"length":{"type":"number","default":100},"radius":{"type":"number","default":10},"axial":{"type":"integer","minimum":4,"maximum":500,"default":100},"radial":{"type":"integer","minimum":3,"maximum":128,"default":20},"inlet":{"type":"number","default":0.0005},"viscosity":{"type":"number","default":0.000001}}}}),
             json!({"name":"couette","description":"Run a 10 mm startup Couette benchmark and save a new case, profile and verification report. Re = speed * 0.01 / nu must be <= 100.","inputSchema":{"type":"object","additionalProperties":false,"properties":{
             "rows":{"type":"integer","minimum":8,"maximum":64,"default":32},
             "speed":{"type":"number","description":"Wall speed in m/s","minimum":0.001,"maximum":1,"default":0.1},

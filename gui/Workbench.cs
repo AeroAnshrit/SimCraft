@@ -80,7 +80,7 @@ partial class Workbench:Window {
     }
     static DependencyProperty TextElementWeight(){return System.Windows.Documents.TextElement.FontWeightProperty;}
     public Workbench(bool test){
-        Title="SimCraft Workbench  •  Fluid Flow + Meshing";Width=1280;Height=840;MinWidth=980;MinHeight=690;
+        Title="SimCraft Workbench  •  Fluid Flow + ParaView";Width=1280;Height=840;MinWidth=980;MinHeight=690;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
         if(!test)WindowState=WindowState.Maximized;
         FontFamily=new FontFamily("Segoe UI");FontSize=13;Background=B("#d3dce7");
@@ -96,21 +96,21 @@ partial class Workbench:Window {
         MenuGroup(menu,"_View","Toggle toolbox",(Action)(()=>toolbox.Visibility=toolbox.IsVisible?Visibility.Collapsed:Visibility.Visible),"Fit schematic",(Action)(()=>Zoom(1)),"Velocity profile",(Action)(()=>Select(4)));
         MenuGroup(menu,"_Tools","Link SolidCraft file…",(Action)Choose,"Pipe example",(Action)(Example),"Meshing",(Action)OpenMesh,"Check OpenFOAM",(Action)(()=>Launch(true)),"Open runs folder",(Action)(()=>Browse(Runs)));
         MenuGroup(menu,"_Jobs","Update project",(Action)(()=>Launch(false)),"Messages",(Action)Messages);
-        MenuGroup(menu,"_Help","Workflow",(Action)(()=>MessageBox.Show("Tools → Pipe example links an editable cylinder. Select Mesh → Generate Mesh for a checked axisymmetric grid. CAD changes invalidate the grid. Pipe flow solving is pending.\n\nFor Couette flow, start a new project. Set the mesh rows, wall speed and viscosity. Update Project generates and checks the mesh, solves the flow, then compares the velocity profile with the analytical solution.\n\nSave stores inputs. Completed cases stay in runs. Use Load result to reopen a report.\n\nSimCraft • MIT • OpenFOAM v2406","Fluid Flow workflow")));
+        MenuGroup(menu,"_Help","Workflow",(Action)(()=>MessageBox.Show("Tools → Pipe example links an editable cylinder. Select Mesh → Generate Mesh for a checked axisymmetric grid. CAD changes invalidate the grid. Set inlet speed and viscosity in Setup. Run Solution and open ParaView from Results.\n\nFor Couette flow, start a new project. Set the mesh rows, wall speed and viscosity. Update Project generates and checks the mesh, solves the flow, then compares the velocity profile with the analytical solution.\n\nSave stores inputs. Completed cases stay in runs. Use Load result to reopen a report.\n\nSimCraft • MIT • OpenFOAM v2406","Fluid Flow workflow")));
         var tools=Box(toolbar,"White");tools.Padding=new Thickness(5,4,5,4);DockIn(app,tools);
         toolbar.Children.Add(Btn("E710","New",NewProject));toolbar.Children.Add(Btn("E8E5","Open",Open));toolbar.Children.Add(Btn("E74E","Save as",Save));
         toolbar.Children.Add(T("│",15,border));toolbar.Children.Add(Btn("E895","Load result",LoadResult));
         toolbar.Children.Add(Btn("E73E","Check solver",()=>Launch(true),green));toolbar.Children.Add(Btn("E768","Update Project",()=>Launch(false),blue,true));
         toolbar.Children.Add(T("│",15,border));toolbar.Children.Add(Btn("E8B7","Case files",()=>Browse(!geometryPresent||report==null?Runs:folder)));
-        toolbar.Children.Add(Btn("E8A5","Messages",Messages));
+        toolbar.Children.Add(Btn("E8A5","Messages",Messages));toolbar.Children.Add(Btn("E8BD","Agent",Agent,blue,true));
         var foot=new DockPanel{Background=B("#193858"),Height=27};DockIn(app,foot,Dock.Bottom);
-        DockIn(foot,T("SI   │   2D   │   Transient   │   Laminar  ",12,"White"),Dock.Right);status.Foreground=Brushes.White;foot.Children.Add(status);
+        DockIn(foot,T("SI   │   OpenFOAM   │   Laminar  ",12,"White"),Dock.Right);status.Foreground=Brushes.White;foot.Children.Add(status);
         toolbox.Width=213;toolbox.Background=Brushes.White;toolbox.LastChildFill=false;DockIn(app,new ScrollViewer{Content=toolbox,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Background=Brushes.White},Dock.Left);
         DockIn(toolbox,Bar("Toolbox"));
         Group("Analysis Systems",Btn("E9D9","Fluid Flow (CFD)",()=>{if(!geometryPresent)Restore();else Select(2);}));
         var items=new List<UIElement>();for(int i=0;i<5;i++){int j=i;items.Add(Btn(icons[i],i==0?"Geometry · SolidCraft":names[i],()=>ActivateCell(j),colors[i]));}
         Group("Components",items.ToArray());
-        Group("Postprocessing",Btn("E9D2","Velocity profile",()=>Select(4)),Btn("E896","Export CSV",Export),Btn("E8A5","Solver log",Log));
+        Group("Postprocessing",Btn("E8A7","ParaView",ParaView),Btn("E9D2","Velocity profile",()=>Select(4)),Btn("E896","Export CSV",Export),Btn("E8A5","Solver log",Log));
         Group("Schematic",Btn("E74D","Delete selection",DeleteSelection,"#ac442b"),Btn("E7A7","Restore system",Restore));
         Group("CAD link",Btn("E8E5","Link .sc file",Choose),Btn("E8B7","Geometry folder",()=>Browse(Inbox)),Btn("E80A","Pipe example",Example));
         Group("Project Data",Btn("E8B7","All runs",()=>Browse(Runs)),Btn("E838","Latest result",Latest));
@@ -157,7 +157,7 @@ partial class Workbench:Window {
             var num=T((++index).ToString(),12,"#506981");num.HorizontalAlignment=HorizontalAlignment.Center;
             var gutter=Box(num,"#edf2f7",border,0);gutter.Width=29;DockIn(cell,gutter,Dock.Left);
             DockIn(cell,Glyph(icons[step],colors[step]),Dock.Left);
-            bool done=geometryPresent&&(Pipe?(step==0?length>0:step==1&&meshDir!=""):(step==0||step==2||step==1&&meshDir!=""||report!=null));
+            bool done=geometryPresent&&(Pipe?(step==0?length>0:step==1?meshDir!="":step==2?length>0&&Reynolds>=.01&&Reynolds<=2000:report!=null):(step==0||step==2||step==1&&meshDir!=""||report!=null));
             bool failed=geometryPresent&&step==4&&report!=null&&!(bool)report["passed"];
             var mark=T(failed?"!":done?"✓":busy?"…":"○",17,failed?"#be4223":done?green:"#788ba1",true);
             DockIn(cell,mark,Dock.Right);
@@ -201,6 +201,7 @@ partial class Workbench:Window {
         var b=Box(line,"White","#e6ecf3");b.BorderThickness=new Thickness(0,0,0,1);p.Children.Add(b);
     }
     bool Apply(){
+        if(Pipe)return PipeApply();
         int n=rows;double u=speed,v=nu;
         if((fields[0]!=null&&!int.TryParse(fields[0].Text,out n))||
            (fields[1]!=null&&!double.TryParse(fields[1].Text,NumberStyles.Float,CultureInfo.InvariantCulture,out u))||
@@ -247,7 +248,7 @@ partial class Workbench:Window {
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window,int command);
     void ActivateCell(int step){
-        if(step==0)OpenCad();else if(step==1)OpenMesh();else if(Pipe)Say("This CAD workflow currently ends at mesh verification.");else Select(step);
+        if(step==0){if(archive)Choose();else OpenCad();}else if(step==1)OpenMesh();else Select(step);
     }
     void Remove(bool geometryOnly){
         if(importing||busy||!systemPresent||!Apply())return;
@@ -267,7 +268,7 @@ partial class Workbench:Window {
         if(!Apply())return;selected=stage;Refresh();
     }
     void Refresh(){
-        Array.Clear(fields,0,3);title.Text=Pipe?Path.GetFileName(linked):project;Schematic();inspector.Children.Clear();preview.Children.Clear();
+        Array.Clear(fields,0,3);title.Text=archive?"Saved pipe case":Pipe?Path.GetFileName(linked):project;Schematic();inspector.Children.Clear();preview.Children.Clear();
         if(!geometryPresent){
             DockIn(inspector,Bar("Project"));
             inspector.Children.Add(Btn("E7A7",systemPresent?"Restore geometry":"Restore flow system",Restore));
@@ -276,8 +277,7 @@ partial class Workbench:Window {
         DockIn(inspector,Bar("Details of "+names[selected]));
         var p=new StackPanel();inspector.Children.Add(new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         if(Pipe){
-            CadDetails(p);
-            DockIn(preview,Bar("Pipe   /   axial–radial section"));preview.Children.Add(plot);DrawPlot();return;
+            FlowPanel(p);return;
         }
         if(selected==0){
             p.Children.Add(Btn("E8A7","Open SolidCraft",OpenCad,blue,true));
@@ -293,7 +293,7 @@ partial class Workbench:Window {
             Prop(p,"Time steps",Math.Max(200,(rows*rows+3)/4).ToString());
             Prop(p,"Cells",(rows*4).ToString());
             if(report!=null){
-                Prop(p,"Max. velocity error",ErrorText());Prop(p,"Tolerance","0.5 % of wall speed");
+                p.Children.Add(Btn("E8A7","Open in ParaView",ParaView,blue,true));Prop(p,"Max. velocity error",ErrorText());Prop(p,"Tolerance","0.5 % of wall speed");
                 p.Children.Add(Btn("E896","Export profile CSV",Export));p.Children.Add(Btn("E8A5","View solver log",Log));
             }
         }
@@ -308,24 +308,25 @@ partial class Workbench:Window {
     }
     string ErrorText(){return (100*Convert.ToDouble(report["max_error_fraction_of_wall_speed"])).ToString("0.0000")+" %";}
     void DrawPlot(){
-        if(Pipe){RenderGrid(plot,false);return;}plot.Children.Clear();double w=plot.ActualWidth,h=plot.ActualHeight;if(w<180||h<100)return;
+        if(Pipe&&(selected!=4||report==null)){RenderGrid(plot,false);return;}plot.Children.Clear();double w=plot.ActualWidth,h=plot.ActualHeight;if(w<180||h<100)return;
         double l=66,r=w-56,t=43,b=h-43;
         if(selected>=3&&report!=null){
-            Place(plot,T("●   OpenFOAM",12,blue,true),l-8,4);Place(plot,T("━   Analytical",12,"#c45e19",true),l+105,4);
-            Place(plot,T("y (mm)",11),0,t-25);
+            double height=Pipe?radius:10,peak=Pipe?Math.Max(2*inlet,profile.Max(v=>v[1])):speed;
+            Place(plot,T("●   OpenFOAM",12,blue,true),l-8,4);Place(plot,T(Pipe?"━   Fully developed":"━   Analytical",12,"#c45e19",true),l+105,4);
+            Place(plot,T(Pipe?"r (mm)":"y (mm)",11),0,t-25);
             for(int k=0;k<=4;k++){
                 double x=l+(r-l)*k/4,y=b-(b-t)*k/4;
                 LineTo(plot,l,y,r,y,border);LineTo(plot,x,t,x,b,border);
-                Place(plot,T((k*2.5).ToString(),11),l-40,y-10);Place(plot,T((k*speed/4).ToString("G3"),11),x-19,b);
+                Place(plot,T((k*height/4).ToString("G4"),11),l-40,y-10);Place(plot,T((k*peak/4).ToString("G3"),11),x-19,b);
             }
             Place(plot,T("Velocity Ux (m/s)",12),w/2-50,b+17);
-            double px=l,py=b;
+            double px=Pipe?l+(r-l)*2*inlet/peak:l,py=b;
             foreach(var a in profile){
-                double y=b-(b-t)*a[0]/.01,x=l+(r-l)*a[2]/speed;
+                double y=b-(b-t)*a[0]*1000/height,x=l+(r-l)*a[2]/peak;
                 LineTo(plot,px,py,x,y,"#db7129",2);px=x;py=y;
-                Place(plot,new Ellipse{Width=5,Height=5,Stroke=B(blue),Fill=Brushes.White,StrokeThickness=1.5},l+(r-l)*a[1]/speed-2.5,y-2.5);
+                Place(plot,new Ellipse{Width=5,Height=5,Stroke=B(blue),Fill=Brushes.White,StrokeThickness=1.5},l+(r-l)*a[1]/peak-2.5,y-2.5);
             }
-            LineTo(plot,px,py,r,t,"#db7129",2);return;
+            LineTo(plot,px,py,Pipe?l:r,t,"#db7129",2);return;
         }
         var fill=new LinearGradientBrush(B("#b7def8").Color,B("#f0f8ff").Color,90);
         Place(plot,new Rectangle{Width=r-l,Height=b-t,Fill=fill},l,t);
@@ -358,9 +359,10 @@ partial class Workbench:Window {
     void Try(Action action){try{action();}catch(Exception ex){Say(ex.Message);}}
     void NewProject(){if(busy||importing)return;Unlink();systemPresent=geometryPresent=true;project="Untitled";rows=32;speed=.1;nu=.0001;report=null;selected=0;Refresh();Say("New startup Couette project.");}
     void Save(){
+        if(archive){Say("Link the original CAD file before saving a new project.");return;}
         if(!Apply())return;Refresh();
         var d=new SaveFileDialog{Filter="SimCraft project|*.simcraft",FileName=project+".simcraft"};
-        if(d.ShowDialog()==true)Try(()=>{File.WriteAllText(d.FileName,json.Serialize(new {rows,speed,nu,systemPresent,geometryPresent,linked,axial,radial}));title.Text=project=Path.GetFileNameWithoutExtension(d.FileName);Say("Project inputs saved.");});
+        if(d.ShowDialog()==true)Try(()=>{File.WriteAllText(d.FileName,json.Serialize(new {rows,speed,nu,systemPresent,geometryPresent,linked,axial,radial,inlet,viscosity}));title.Text=project=Path.GetFileNameWithoutExtension(d.FileName);Say("Project inputs saved.");});
     }
     void SetInputs(int n,double u,double v){
         if(n<8||n>64||!(u>=.001&&u<=1&&v>=.000001&&v<=.001&&u*.01/v<=100.000001))throw new Exception("Invalid project inputs.");
@@ -382,7 +384,7 @@ partial class Workbench:Window {
                 }
                 axial=Math.Max(4,Math.Min(500,Convert.ToInt32(a["axial"])));
                 radial=Math.Max(3,Math.Min(128,Convert.ToInt32(a["radial"])));
-                var pending=Import(design);
+                if(a.ContainsKey("inlet")){inlet=Convert.ToDouble(a["inlet"]);viscosity=Convert.ToDouble(a["viscosity"]);}var pending=Import(design);
             }});
     }
     void LoadResult(){
@@ -397,6 +399,7 @@ partial class Workbench:Window {
     void ReadReport(string file){
         var data=json.Deserialize<Dictionary<string,object>>(File.ReadAllText(file));
         string dir=Path.GetDirectoryName(file);
+        if((string)data["case"]=="pipe"){ViewPipe(dir,data,true);return;}
         int n=Convert.ToInt32(data["cells"])/4;
         var values=File.ReadLines(Path.Combine(dir,"profile.csv")).Skip(1).Take(65).Select(line=>line.Split(',').Select(z=>double.Parse(z,CultureInfo.InvariantCulture)).ToArray()).ToArray();
         if(values.Length!=n||values.Any(a=>a.Length!=3||a.Any(x=>!(Math.Abs(x)<10)))||!(data["passed"] is bool)||Convert.ToString(data["case"])!="startup Couette"||!(Convert.ToDouble(data["max_error_fraction_of_wall_speed"])>=0))throw new Exception("Invalid Couette result.");
@@ -405,7 +408,7 @@ partial class Workbench:Window {
     }
     async void Launch(bool doctor){await Run(doctor);}
     async Task Run(bool doctor){
-        if(!doctor&&Pipe&&geometryPresent){OpenMesh();return;}if(!doctor&&!geometryPresent){Say("Restore geometry before solving.");return;}
+        if(!doctor&&Pipe&&geometryPresent){await SolvePipe();return;}if(!doctor&&!geometryPresent){Say("Restore geometry before solving.");return;}
         if(importing||busy||!Apply())return;busy=true;
         if(!doctor){report=null;selected=3;}
         Refresh();Say(doctor?"Checking OpenFOAM…":"Running blockMesh → checkMesh → icoFoam…");
@@ -435,6 +438,7 @@ partial class Workbench:Window {
         System.Threading.Thread.CurrentThread.CurrentCulture=CultureInfo.InvariantCulture;
         var app=new Application();bool test=args.Length>0&&args[0]=="--test";
         var win=new Workbench(test);
+        if(!test&&args.Contains("--latest"))win.Loaded+=(s,e)=>{win.Latest();if(args.Contains("--view"))win.ParaView();if(args.Contains("--agent"))win.Agent();};
         if(!test&&args.Contains("--pipe"))win.Loaded+=async(s,e)=>{
             await win.LoadExample();
             if(args.Contains("--mesh")&&win.length>0){
@@ -444,6 +448,14 @@ partial class Workbench:Window {
         };
         if(test)win.ContentRendered+=async(s,e)=>{
             try{
+                if(args.Length>2&&args[2]=="--flow"){
+                    await win.ActionFor("pipe example",false);await win.ActionFor("inlet 0.0005",false);
+                    await win.ActionFor("solve",false);
+                    if(win.report==null||!(bool)win.report["passed"]||win.Num("profile_difference")>.01)throw new Exception(win.status.Text);
+                    win.ReadReport(Path.Combine(win.folder,"report.json"));win.Snapshot(args[1]+".png");
+                    await win.ActionFor("viscosity 0.000002",false);if(win.report!=null)throw new Exception("Stale flow");
+                    File.WriteAllText(args[1]+".txt","PASS "+win.folder);return;
+                }
                 if(args.Length>2&&args[2]=="--mesh"){await win.TestMesh(args[1]);File.WriteAllText(args[1]+".txt","PASS mesh");return;}
                 win.Remove(true);await win.Run(false);
                 if(win.geometryPresent||!win.systemPresent||win.report!=null)throw new Exception("Geometry removal failed");
