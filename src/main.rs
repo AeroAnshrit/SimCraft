@@ -1,6 +1,8 @@
 mod case;
+mod fluid;
 mod mesh;
 mod pipe;
+mod sizing;
 use serde_json::{Value, json};
 use solidcraft_mcp_server::{Info, Server, Tools, text_result};
 use std::{
@@ -23,9 +25,25 @@ fn foam(root: &Path, mode: &str) -> Result<String> {
     };
     #[cfg(not(windows))]
     let mut cmd = Command::new("env");
+    if env::var_os("SIMCRAFT_LOG").is_some() {
+        eprintln!("SIMCRAFT_CASE {}", root.display());
+    }
     let mut child = cmd
         .current_dir(root)
-        .args(["timeout", "-k", "2", "45", "bash", "-s", "--", mode])
+        .args([
+            "timeout",
+            "-k",
+            "2",
+            if mode == "fluid" || mode == "run" {
+                "180"
+            } else {
+                "75"
+            },
+            "bash",
+            "-s",
+            "--",
+            mode,
+        ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -43,7 +61,7 @@ fn foam(root: &Path, mode: &str) -> Result<String> {
             root.display(),
             String::from_utf8_lossy(&out.stderr)
         );
-        for file in ["solve.log", "check.log", "mesh.log"] {
+        for file in ["solve.log", "check.log", "snappy.log", "mesh.log"] {
             if let Ok(log) = fs::read_to_string(root.join(file)) {
                 msg.push_str(
                     &log.lines()
@@ -72,7 +90,9 @@ fn exact(y: f64) -> f64 {
         })
         .sum::<f64>()
 }
-fn evaluate(dir: &Path, n: usize, speed: f64, nu: f64) -> Result<Value> {
+fn evaluate(dir: &Path, grid: &sizing::Grid, speed: f64, nu: f64, args: &Value) -> Result<Value> {
+    let n = grid.count;
+    let center = |j: usize| (grid.edges[j] + grid.edges[j + 1]) / 2.;
     let end = 2e-5 / nu;
     let folder = fs::read_dir(dir)?
         .flatten()
@@ -106,7 +126,7 @@ fn evaluate(dir: &Path, n: usize, speed: f64, nu: f64) -> Result<Value> {
         }
         let row = count / 4;
         sums[row] += v[0] / 4.;
-        let u = exact((row as f64 + 0.5) / n as f64) * speed;
+        let u = exact(center(row)) * speed;
         err = err.max((v[0] - u).hypot(v[1]).hypot(v[2]) / speed);
         count += 1;
     }
@@ -115,11 +135,11 @@ fn evaluate(dir: &Path, n: usize, speed: f64, nu: f64) -> Result<Value> {
     }
     let mut csv = String::from("y_m,mean_ux_m_s,analytic_ux_m_s\n");
     for (j, val) in sums.iter().enumerate() {
-        let y = (j as f64 + 0.5) / n as f64;
+        let y = center(j);
         csv.push_str(&format!("{},{val},{}\n", y * 0.01, exact(y) * speed));
     }
     fs::write(dir.join("profile.csv"), csv)?;
-    let report = json!({"case_dir":dir,"solver":"OpenFOAM v2406 icoFoam","case":"startup Couette","gap_m":0.01,"speed_m_s":speed,"nu_m2_s":nu,"re":speed*0.01/nu,"end_s":end,"cells":count,"steps":case::steps(n),"mesh_ok":true,"max_error_fraction_of_wall_speed":err,"threshold":0.005,"passed":err<=0.005});
+    let report = json!({"case_dir":dir,"solver":"OpenFOAM v2406 icoFoam","case":"startup Couette","gap_m":0.01,"speed_m_s":speed,"nu_m2_s":nu,"re":speed*0.01/nu,"end_s":end,"cells":count,"steps":case::steps(grid.equivalent),"inputs":args,"mesh_ok":true,"max_error_fraction_of_wall_speed":err,"threshold":0.005,"passed":err<=0.005});
     fs::write(
         dir.join("report.json"),
         serde_json::to_string_pretty(&report)?,
@@ -139,7 +159,7 @@ impl Engine {
                     .as_object()
                     .ok_or("expected JSON object")?
                     .keys()
-                    .any(|k| !matches!(k.as_str(), "rows" | "speed" | "nu"))
+                    .any(|k| !matches!(k.as_str(), "rows" | "speed" | "nu" | "bottom" | "top"))
                 {
                     return Err("unknown parameter".into());
                 }
@@ -170,11 +190,15 @@ impl Engine {
                     SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
                 ));
                 fs::create_dir(&dir)?;
-                case::generate(&dir, n as usize, speed, nu)?;
+                let grid = sizing::grid(n as usize, args, "bottom", "top")?;
+                case::generate(&dir, &grid, speed, nu)?;
                 foam(&dir, "run")?;
-                evaluate(&dir, n as usize, speed, nu)
+                evaluate(&dir, &grid, speed, nu, args)
             }
-            _ => Err("usage: simcraft doctor | couette [JSON] | mcp [runs_directory]".into()),
+            _ => Err(
+                "usage: simcraft doctor | couette/mesh/fluid/pipe [JSON] | mcp [runs_directory]"
+                    .into(),
+            ),
         }
     }
 }
@@ -185,9 +209,9 @@ impl Tools for Engine {
     fn list(&mut self) -> Vec<Value> {
         vec![
             json!({"name":"doctor","description":"Check OpenFOAM v2406 tools","inputSchema":{"type":"object","properties":{},"additionalProperties":false}}),
-            json!({"name":"pipe","description":"Run a checked laminar axisymmetric OpenFOAM pipe case. Dimensions in mm, inlet in m/s, kinematic viscosity in m2/s. Returns profile and flow checks.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"length":{"type":"number","default":100},"radius":{"type":"number","default":10},"axial":{"type":"integer","minimum":4,"maximum":500,"default":100},"radial":{"type":"integer","minimum":3,"maximum":128,"default":20},"inlet":{"type":"number","default":0.0005},"viscosity":{"type":"number","default":0.000001}}}}),
+            json!({"name":"pipe","description":"Run a checked laminar axisymmetric OpenFOAM pipe case. Dimensions in mm, inlet in m/s, kinematic viscosity in m2/s. Returns profile and flow checks.","inputSchema":{"type":"object","additionalProperties":false,"properties":{"inletFactor":{"type":"integer","minimum":1,"maximum":3},"outletFactor":{"type":"integer","minimum":1,"maximum":3},"wallFactor":{"type":"integer","minimum":1,"maximum":3},"length":{"type":"number","default":100},"radius":{"type":"number","default":10},"axial":{"type":"integer","minimum":4,"maximum":500,"default":100},"radial":{"type":"integer","minimum":3,"maximum":128,"default":20},"inlet":{"type":"number","default":0.0005},"viscosity":{"type":"number","default":0.000001}}}}),
             json!({"name":"couette","description":"Run a 10 mm startup Couette benchmark and save a new case, profile and verification report. Re = speed * 0.01 / nu must be <= 100.","inputSchema":{"type":"object","additionalProperties":false,"properties":{
-            "rows":{"type":"integer","minimum":8,"maximum":64,"default":32},
+            "bottom":{"type":"integer","minimum":1,"maximum":3},"top":{"type":"integer","minimum":1,"maximum":3},"rows":{"type":"integer","minimum":8,"maximum":64,"default":32},
             "speed":{"type":"number","description":"Wall speed in m/s","minimum":0.001,"maximum":1,"default":0.1},
             "nu":{"type":"number","description":"Kinematic viscosity in m²/s","minimum":0.000001,"maximum":0.001,"default":0.0001}
             }}}),
@@ -223,7 +247,9 @@ fn main() -> Result<()> {
         .serve(io::stdin().lock(), io::stdout().lock())?;
     } else {
         let params = serde_json::from_str(&args.next().unwrap_or("{}".into()))?;
-        let v = if cmd == "mesh" {
+        let v = if cmd == "fluid" {
+            fluid::run(&engine.0, &params)?
+        } else if cmd == "mesh" {
             mesh::generate(&engine.0, &params)?
         } else {
             engine.execute(&cmd, &params)?

@@ -1,7 +1,7 @@
 use super::*;
 
 pub fn solve(root: &Path, args: &Value) -> Result<Value> {
-    let mut params = json!({"kind":"pipe","length":100,"radius":10,"axial":100,"radial":20,"inlet":0.0005,"viscosity":1e-6});
+    let mut params = json!({"kind":"pipe","length":100,"radius":10,"axial":100,"radial":20,"inlet":0.0005,"viscosity":1e-6,"inletFactor":1,"outletFactor":1,"wallFactor":1});
     for (key, value) in args.as_object().ok_or("expected pipe settings")? {
         if params.get(key).is_none() || key == "kind" {
             return Err("unknown pipe setting".into());
@@ -122,13 +122,20 @@ relaxationFactors { fields { p 0.3; } equations { U 0.7; } }"#,
     }
     // Single block: axial index varies fastest. Integrate each annulus by its area.
     let mut csv = String::from("radius_m,outlet_ux_m_s,developed_ux_m_s\n");
+    let grid = sizing::grid(
+        params["radial"].as_u64().ok_or("radial")? as usize,
+        &params,
+        "axis",
+        "wallFactor",
+    )?;
     let mut mean = 0.;
     let mut err = 0f64;
     for j in 0..m {
-        let t = (j as f64 + 0.5) / m as f64;
+        let (a, b) = (grid.edges[j], grid.edges[j + 1]);
+        let t = (a + b) / 2.;
         let v = ux[(j + 1) * n - 1];
         let reference = 2. * u * (1. - t * t);
-        mean += v * (2 * j + 1) as f64 / (m * m) as f64;
+        mean += v * (b * b - a * a);
         err = err.max((v - reference).abs() / (2. * u));
         csv.push_str(&format!("{},{v},{reference}\n", t * r / 1000.));
     }

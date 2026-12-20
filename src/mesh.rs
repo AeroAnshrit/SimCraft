@@ -13,14 +13,15 @@ fn dimension(args: &Value, key: &str) -> Result<f64> {
         .filter(|v| (0.01..=100000.).contains(v))
         .ok_or_else(|| format!("invalid {key} in mm").into())
 }
-fn wedge(l: f64, r: f64, n: usize, m: usize) -> String {
+fn wedge(l: f64, r: f64, x: &sizing::Grid, ygrid: &sizing::Grid) -> String {
+    let (n, m, gx, gy) = (x.count, ygrid.count, &x.spec, &ygrid.spec);
     let a = 2.5_f64.to_radians();
     let (y, z) = (r * a.cos(), r * a.sin());
     format!(
         "FoamFile\n{{ version 2.0; format ascii; class dictionary; object blockMeshDict; }}
 scale 0.001;
 vertices ((0 0 0)({l} 0 0)({l} {y} -{z})(0 {y} -{z})({l} {y} {z})(0 {y} {z}));
-blocks (hex (0 1 2 3 0 1 4 5) ({n} {m} 1) simpleGrading (1 1 1));
+blocks (hex (0 1 2 3 0 1 4 5) ({n} {m} 1) simpleGrading ({gx} {gy} 1));
 boundary (
 inlet {{ type patch; faces ((0 0 5 3)); }}
 outlet {{ type patch; faces ((1 2 4 1)); }}
@@ -47,14 +48,21 @@ pub fn generate(root: &Path, args: &Value) -> Result<Value> {
     } else {
         (4, integer(args, "radial", 8, 64)?, 10., 10.)
     };
+    let x = sizing::grid(n, args, "inletFactor", "outletFactor")?;
+    let y = if pipe {
+        sizing::grid(m, args, "axis", "wallFactor")?
+    } else {
+        sizing::grid(m, args, "bottom", "top")?
+    };
+    let (n, m) = (x.count, y.count);
     let dir = root.join(format!(
         "mesh-{}",
         SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
     ));
     fs::create_dir(&dir)?;
-    case::generate(&dir, m, 0.1, 0.0001)?;
+    case::generate(&dir, &y, 0.1, 0.0001)?;
     if pipe {
-        fs::write(dir.join("system/blockMeshDict"), wedge(l, r, n, m))?;
+        fs::write(dir.join("system/blockMeshDict"), wedge(l, r, &x, &y))?;
         for file in ["0/U", "0/p", "constant/transportProperties"] {
             fs::remove_file(dir.join(file))?;
         }

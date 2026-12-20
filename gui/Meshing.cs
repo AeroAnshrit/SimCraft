@@ -30,10 +30,10 @@ partial class Workbench {
         poll.Start();
     }
     void Unlink(){
-        archive=false;inlet=.0005;viscosity=1e-6;watchRecent=false;linked=meshDir=failure=quality="";length=radius=0;armed=DateTime.UtcNow;
+        Factors(null);archive=false;inlet=.0005;viscosity=1e-6;ResetSurface();watchRecent=false;linked=meshDir=failure=quality="";length=radius=0;armed=DateTime.UtcNow;
     }
     string RecentSave(){
-        var files=Directory.GetFiles(Inbox,"*.sc").ToList();
+        var files=Directory.GetFiles(Inbox,"*.sc").Concat(Directory.GetFiles(Inbox,"*.stl")).ToList();
         // SolidCraft stores the recent list as escaped JSON inside app.ron.
         if(watchRecent){
             string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"SolidCraft","data","app.ron");
@@ -50,7 +50,7 @@ partial class Workbench {
     }
     bool watchRecent;
     async Task CheckSave(){
-        if(archive||importing||meshing||busy||!geometryPresent||editor!=null&&!Pipe)return;
+        if((editor!=null&&domain!=null)||archive||importing||meshing||busy||!geometryPresent||editor!=null&&!Pipe)return;
         string file=Pipe?linked:null;
         if(!Pipe||watchRecent){
             string newer=null;try{newer=RecentSave();}catch(IOException){return;}
@@ -62,7 +62,7 @@ partial class Workbench {
     }
     async void Choose(){
         if(importing||meshing||busy)return;
-        var d=new OpenFileDialog{Filter="SolidCraft design|*.sc",InitialDirectory=Inbox};
+        var d=new OpenFileDialog{Filter="SolidCraft or named ASCII STL|*.sc;*.stl",InitialDirectory=Inbox};
         if(d.ShowDialog()==true){systemPresent=geometryPresent=true;await Import(d.FileName);}
     }
     async Task<string> ExecFile(string exe,string args){
@@ -98,14 +98,20 @@ partial class Workbench {
     }
     async Task Import(string file){
         if(importing||busy||meshing)return;
-        importing=true;archive=false;linked=file;stamp=File.GetLastWriteTimeUtc(file);watchRecent=false;
+        ResetSurface();importing=true;archive=false;linked=file;stamp=File.GetLastWriteTimeUtc(file);watchRecent=false;
         meshDir=quality=failure="";length=radius=0;report=null;selected=0;
         string tmp=Path.Combine(Inbox,Guid.NewGuid()+".json");
         try{
             Say("Reading "+Path.GetFileName(file)+" …");
-            string cli=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"SolidCraft","solidcraft-cli.exe");
+            if(file.EndsWith(".stl",StringComparison.OrdinalIgnoreCase)){
+                internalOnly=true;await ReadSurface(file);Say("Named fluid STL linked. Select Mesh.");return;
+            }
+            string cli=Install("solidcraft-cli.exe");
             await ExecFile(cli,"export-snapshot \""+file+"\" --out \""+tmp+"\" --tolerance 0.05");
-            var size=await Task.Run(()=>Cylinder(tmp));
+            await ReadSurface(tmp);
+            double[] size;
+            try{size=await Task.Run(()=>Cylinder(tmp));}
+            catch{internalOnly=true;Say("Inner bore extracted and openings capped. Select Mesh.");return;}
             length=size[0];radius=size[1];
             Say("Linked "+Path.GetFileName(file)+"   •   "+Dimensions()+"   •   Select Mesh to generate cells.");
         }catch(Exception ex){failure=ex.Message;Say("CAD link: "+failure);}
@@ -121,7 +127,7 @@ partial class Workbench {
         if(length>0){
             Prop(p,"Fluid volume",Dimensions());Prop(p,"Model","Axisymmetric • 5°");
             Prop(p,"Mesh",meshDir==""?"Generate required":"Checked");
-            p.Children.Add(Btn("E80A","Open meshing",OpenMesh));
+            p.Children.Add(Btn("E80A","Open meshing",OpenMesh));if(surface!="")p.Children.Add(Btn("E809","3D internal STL",()=>FluidEditor()));
             p.Children.Add(T("Steady flow   •   Select Setup to configure",12));
         }else p.Children.Add(new TextBlock{Text=failure,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(8),Foreground=B("#ad431f")});
         p.Children.Add(Btn("E72B","Return to Couette",()=>{if(!busy&&!importing){Unlink();NewProject();}}));
@@ -131,9 +137,9 @@ partial class Workbench {
     TextBox nx,ny;
     TextBlock summary,meta;
     void UpdateEditor(){
-        if(editor==null)return;
+        if(editor==null||domain!=null)return;
         meta.Text=Pipe?Path.GetFileName(linked)+"\n"+Dimensions()+"\nAxisymmetric wedge   •   5°":"Couette channel\n10 × 10 mm   •   2D";
-        summary.Text=meshing?"Running blockMesh and checkMesh…":failure!=""?failure:meshDir==""?"Preview only • Generate to check the grid.":quality;
+        summary.Text=meshing?"Running blockMesh and checkMesh…":failure!=""?failure:meshDir==""?"Preview only • Update to check the grid.":quality;
         RenderGrid(view,true);
     }
     void RenderGrid(Canvas c,bool full){
@@ -141,13 +147,15 @@ partial class Workbench {
         if(w<120||h<100)return;
         if(Pipe&&length==0){Place(c,T("Waiting for a valid cylindrical fluid body.",13),10,30);return;}
         double l=Pipe?length:10,r=Pipe?radius:10;
-        int n=Pipe?axial:4,m=Pipe?radial:rows;
+        var xg=Pipe?Edges(axial,inletFactor,outletFactor):Edges(4,1,1);
+        var yg=Pipe?Edges(radial,1,wallFactor):Edges(rows,bottom,top);
+        int n=xg.Length-1,m=yg.Length-1;
         double scale=Math.Min((w-116)/l,(h-94)/r)*(full?magnify:1);
         double x=(w-scale*l)/2,y=(h-scale*r)/2,a=w-x,b=h-y;
         var rect=new System.Windows.Shapes.Rectangle{Width=a-x,Height=b-y,Fill=B("#d6f1fc")};Place(c,rect,x,y);
         if(full||selected==1){
-            for(int i=1;i<n;i++)LineTo(c,x+(a-x)*i/n,y,x+(a-x)*i/n,b,"#5086a9",.65);
-            for(int i=1;i<m;i++)LineTo(c,x,y+(b-y)*i/m,a,y+(b-y)*i/m,"#5086a9",.65);
+            for(int i=1;i<n;i++)LineTo(c,x+(a-x)*xg[i],y,x+(a-x)*xg[i],b,"#5086a9",.65);
+            for(int i=1;i<m;i++)LineTo(c,x,b-(b-y)*yg[i],a,b-(b-y)*yg[i],"#5086a9",.65);
         }
         LineTo(c,x,y,a,y,ink,2);LineTo(c,x,b,a,b,"#9956b1",2);LineTo(c,x,y,x,b,green,3);LineTo(c,a,y,a,b,"#c45320",3);
         Place(c,T((Pipe?"Wall":"Top")+"   •   "+l.ToString("G5")+" mm",12,ink,true),w/2-64,y-28);
@@ -167,20 +175,20 @@ partial class Workbench {
         if(meshing||importing)return;
         await CheckSave();
         if(importing||meshing||editor==null)return;
-        if(!Counts()){summary.Text=Pipe?"Axial 4–500, radial 3–128.":"Rows must be 8–64.";return;}
-        if(Pipe&&(length<=0||File.GetLastWriteTimeUtc(linked)!=stamp)){summary.Text="Wait for a valid saved cylinder.";return;}
-        meshing=true;report=null;meshDir="";UpdateEditor();nx.IsEnabled=ny.IsEnabled=false;
+        if(internalOnly){summary.Text="Geometry changed. Reopen the internal mesh.";return;}if(!Counts()){summary.Text=Pipe?"Axial 4–500, radial 3–128.":"Rows must be 8–64.";return;}
+        if(Pipe&&!archive&&(length<=0||File.GetLastWriteTimeUtc(linked)!=stamp)){summary.Text="Wait for a valid saved cylinder.";return;}
+        sizing.IsEnabled=false;meshing=true;report=null;meshDir="";UpdateEditor();nx.IsEnabled=ny.IsEnabled=false;
         try{
-            string input=json.Serialize(new {kind=Pipe?"pipe":"channel",length,radius,axial,radial=Pipe?radial:rows});
-            string text=await ExecFile(MeshEngine,"mesh \""+input.Replace("\"","\\\"")+"\"");
+            string input=json.Serialize(new {kind=Pipe?"pipe":"channel",length,radius,axial,radial=Pipe?radial:rows,inletFactor=Pipe?inletFactor:1,outletFactor=Pipe?outletFactor:1,wallFactor,top,bottom});
+            string text=await RunMesh("mesh \""+input.Replace("\"","\\\"")+"\"");
             var info=json.Deserialize<Dictionary<string,object>>(text);
-            if(Pipe&&stamp!=File.GetLastWriteTimeUtc(linked))throw new Exception("Geometry changed. Regenerate.");
+            if(Pipe&&!archive&&stamp!=File.GetLastWriteTimeUtc(linked))throw new Exception("Geometry changed. Regenerate.");
             string dir=(string)info["case_dir"];
             var metrics=File.ReadLines(Path.Combine(dir,"check.log")).Select(x=>x.Trim()).Where(x=>x.StartsWith("Max aspect ratio")||x.StartsWith("Max skewness")||x.StartsWith("Mesh non-orthogonality Max")).Select(x=>x.Replace("Mesh non-orthogonality Max:","Max non-orthogonality").Split(new[]{" average:"," OK."},StringSplitOptions.None)[0]);
             quality="Mesh OK   •   "+info["cells"]+" cells\n"+info["points"]+" points   /   "+info["faces"]+" faces\n"+string.Join("\n",metrics);
             meshDir=dir;Say("checkMesh passed   •   "+info["cells"]+" cells   •   "+Path.GetFileName(dir));
         }catch(Exception ex){Say(ex.Message);quality=ex.Message;}
-        finally{meshing=false;nx.IsEnabled=Pipe;ny.IsEnabled=true;Refresh();UpdateEditor();if(meshDir=="")summary.Text=quality;}
+        finally{sizing.IsEnabled=true;meshing=false;nx.IsEnabled=Pipe;ny.IsEnabled=true;Refresh();UpdateEditor();if(meshDir=="")summary.Text=quality;}
     }
 
     async void Example(){await LoadExample();}
@@ -192,11 +200,12 @@ partial class Workbench {
     }
     void OpenMesh(){
         if(!geometryPresent||busy||importing||editor!=null||!Apply())return;
+        if(internalOnly){FluidEditor();return;}
         selected=1;Refresh();magnify=1;
-        editor=new Window{Owner=this,Title="SimCraft Meshing   •   OpenFOAM",Width=1160,Height=745,MinWidth=850,MinHeight=610,WindowStartupLocation=WindowStartupLocation.CenterOwner,FontFamily=FontFamily,FontSize=13};
+        editor=new Window{Owner=this,Title="SimCraft Meshing   •   OpenFOAM",Width=1160,Height=845,MinWidth=850,MinHeight=610,WindowStartupLocation=WindowStartupLocation.CenterOwner,FontFamily=FontFamily,FontSize=13};
         var page=new DockPanel();editor.Content=page;
         var ribbon=Row();ribbon.Margin=new Thickness(6);DockIn(page,Box(ribbon,"White"));
-        ribbon.Children.Add(Btn("E768","Generate Mesh",async()=>await Generate(),blue,true));
+        ribbon.Children.Add(Btn("E768","Update mesh",async()=>await Generate(),blue,true));
         ribbon.Children.Add(Btn("E8B7","Mesh files",()=>{if(meshDir!="")Browse(meshDir);else summary.Text="Generate a mesh first."; }));
         ribbon.Children.Add(Btn("E8A5","Check log",()=>{if(meshDir!="")Process.Start("notepad.exe","\""+Path.Combine(meshDir,"check.log")+"\"");else summary.Text="Generate a mesh first."; }));
         ribbon.Children.Add(Btn("E71F","Zoom out",()=>{magnify=Math.Max(.3,magnify-.15);UpdateEditor();}));
@@ -204,20 +213,20 @@ partial class Workbench {
         ribbon.Children.Add(Btn("E8A3","Zoom in",()=>{magnify=Math.Min(1.1,magnify+.15);UpdateEditor();}));
         ribbon.Children.Add(Btn("E72B","Workbench",()=>editor.Close()));
         DockIn(page,Box(T("OpenFOAM v2406     /     blockMesh    →    checkMesh      •      SI units",13,"White"),"#193858"),Dock.Bottom);
-        var stack=new StackPanel();DockIn(page,new ScrollViewer{Width=282,Content=stack,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Background=Brushes.White},Dock.Left);
+        AddConsole(page);var stack=new StackPanel();DockIn(page,new ScrollViewer{Width=282,Content=stack,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Background=Brushes.White},Dock.Left);
         stack.Children.Add(Bar("Outline"));
-        var tree=new TreeView{Height=130,BorderThickness=new Thickness(0),Margin=new Thickness(6)};
+        var tree=new TreeView{Height=104,BorderThickness=new Thickness(0),Margin=new Thickness(6)};
         var node=new TreeViewItem{Header="Fluid domain",IsExpanded=true};
         node.Items.Add(Pipe?"SolidCraft cylinder":"Planar channel");node.Items.Add(Pipe?"Inlet / Outlet":"Cyclic pair");node.Items.Add(Pipe?"Wall / Axis / Wedge pair":"Top / Bottom / Empty");node.Items.Add("Structured mesh");tree.Items.Add(node);stack.Children.Add(tree);
         stack.Children.Add(Bar("Geometry"));meta=T("",13,ink,true);meta.TextTrimming=TextTrimming.CharacterEllipsis;meta.Margin=new Thickness(12);stack.Children.Add(meta);
-        stack.Children.Add(Bar("Sizing   /   uniform divisions"));
+        stack.Children.Add(Bar("Sizing   /   base divisions"));
         nx=new TextBox{Text=(Pipe?axial:4).ToString(),IsEnabled=Pipe};ny=new TextBox{Text=(Pipe?radial:rows).ToString()};
         foreach(var field in new[]{nx,ny}){
             var r=Row();var k=T(field==nx?"Axial divisions":Pipe?"Radial divisions":"Rows");k.Width=127;r.Children.Add(k);
             field.Width=85;field.Padding=new Thickness(5);field.Margin=new Thickness(3);r.Children.Add(field);stack.Children.Add(r);
             field.TextChanged+=(s,e)=>{meshDir="";report=null;if(Counts())UpdateEditor();else summary.Text="Invalid division count.";};
         }
-        stack.Children.Add(Bar("Mesh statistics"));summary=T("",13,ink);summary.TextWrapping=TextWrapping.Wrap;summary.Margin=new Thickness(12);stack.Children.Add(summary);
+        AddSizing(stack);stack.Children.Add(Bar("Mesh statistics"));summary=T("",13,ink);summary.TextWrapping=TextWrapping.Wrap;summary.Margin=new Thickness(12);stack.Children.Add(summary);
         view=new Canvas{Background=new LinearGradientBrush(B("#accbef").Color,B("#f8fcff").Color,90),ClipToBounds=true};
         page.Children.Add(view);view.SizeChanged+=(s,e)=>RenderGrid(view,true);
         editor.Closing+=(s,e)=>{if(meshing||importing)e.Cancel=true;};
@@ -229,11 +238,11 @@ partial class Workbench {
         await Task.Delay(700);await CheckSave();
         while(importing)await Task.Delay(100);
         if(length!=100||radius!=10)throw new Exception("CAD sync "+failure);
-        Snapshot(prefix+"-workbench.png");Exception error=null;
+        inletFactor=2;wallFactor=2;Snapshot(prefix+"-workbench.png");Exception error=null;
         var callback=Dispatcher.BeginInvoke(new Action(async()=>{
             try{
                 await Generate();
-                if(meshDir=="")throw new Exception(summary.Text);
+                if(!terminal.Text.Contains("Mesh OK"))throw new Exception(terminal.Text);if(meshDir=="")throw new Exception(summary.Text);
                 editor.UpdateLayout();
                 var panel=(FrameworkElement)editor.Content;
                 var bmp=new System.Windows.Media.Imaging.RenderTargetBitmap((int)panel.ActualWidth,(int)panel.ActualHeight,96,96,PixelFormats.Pbgra32);
@@ -241,7 +250,7 @@ partial class Workbench {
                 using(var f=File.Create(prefix+".png"))png.Save(f);
                 string revised=Path.ChangeExtension(name,".json");
                 File.WriteAllText(revised,File.ReadAllText(Path.Combine(root,"examples","pipe.json")).Replace("100","125"));
-                string cli=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"SolidCraft","solidcraft-cli.exe");
+                string cli=Install("solidcraft-cli.exe");
                 await ExecFile(cli,"run \""+revised+"\" --save \""+name+"\" --quiet");
                 File.Delete(revised);await Task.Delay(800);await CheckSave();while(importing)await Task.Delay(100);
                 if(meshDir!=""||length!=125)throw new Exception("Reimport did not invalidate mesh");

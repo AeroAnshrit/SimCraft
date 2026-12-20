@@ -1,0 +1,1 @@
+[{"command":"solid.cylinder","params":{"diameter":24,"height":100,"axis":[1,0,0]}},{"command":"solid.cylinder","params":{"diameter":20,"height":102,"axis":[1,0,0],"base":[-1,0,0],"operation":"cut"}}]

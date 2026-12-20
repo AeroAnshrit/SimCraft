@@ -1,0 +1,234 @@
+solid inlet_1
+facet normal -1 0 0
+ outer loop
+  vertex 0 -10 -10
+  vertex 0 -10 10
+  vertex 0 0 10
+ endloop
+endfacet
+facet normal -1 0 0
+ outer loop
+  vertex 0 -10 -10
+  vertex 0 0 10
+  vertex 0 0 -10
+ endloop
+endfacet
+endsolid inlet_1
+solid outlet
+facet normal 1 0 0
+ outer loop
+  vertex 60 -10 -10
+  vertex 60 0 -10
+  vertex 60 0 10
+ endloop
+endfacet
+facet normal 1 0 0
+ outer loop
+  vertex 60 -10 -10
+  vertex 60 0 10
+  vertex 60 -10 10
+ endloop
+endfacet
+facet normal 1 0 0
+ outer loop
+  vertex 60 0 -10
+  vertex 60 10 -10
+  vertex 60 10 10
+ endloop
+endfacet
+facet normal 1 0 0
+ outer loop
+  vertex 60 0 -10
+  vertex 60 10 10
+  vertex 60 0 10
+ endloop
+endfacet
+endsolid outlet
+solid wall
+facet normal 0 -1 0
+ outer loop
+  vertex 0 -10 -10
+  vertex 60 -10 -10
+  vertex 60 -10 10
+ endloop
+endfacet
+facet normal 0 -1 0
+ outer loop
+  vertex 0 -10 -10
+  vertex 60 -10 10
+  vertex 0 -10 10
+ endloop
+endfacet
+facet normal 0 0 -1
+ outer loop
+  vertex 0 -10 -10
+  vertex 0 0 -10
+  vertex 60 0 -10
+ endloop
+endfacet
+facet normal 0 0 -1
+ outer loop
+  vertex 0 -10 -10
+  vertex 60 0 -10
+  vertex 60 -10 -10
+ endloop
+endfacet
+facet normal 0 0 1
+ outer loop
+  vertex 0 -10 10
+  vertex 60 -10 10
+  vertex 60 0 10
+ endloop
+endfacet
+facet normal 0 0 1
+ outer loop
+  vertex 0 -10 10
+  vertex 60 0 10
+  vertex 0 0 10
+ endloop
+endfacet
+facet normal 0 1 0
+ outer loop
+  vertex 0 10 -10
+  vertex 0 10 10
+  vertex 60 10 10
+ endloop
+endfacet
+facet normal 0 1 0
+ outer loop
+  vertex 0 10 -10
+  vertex 60 10 10
+  vertex 60 10 -10
+ endloop
+endfacet
+facet normal 0 0 -1
+ outer loop
+  vertex 0 0 -10
+  vertex 0 10 -10
+  vertex 60 10 -10
+ endloop
+endfacet
+facet normal 0 0 -1
+ outer loop
+  vertex 0 0 -10
+  vertex 60 10 -10
+  vertex 60 0 -10
+ endloop
+endfacet
+facet normal 0 0 1
+ outer loop
+  vertex 0 0 10
+  vertex 60 0 10
+  vertex 60 10 10
+ endloop
+endfacet
+facet normal 0 0 1
+ outer loop
+  vertex 0 0 10
+  vertex 60 10 10
+  vertex 0 10 10
+ endloop
+endfacet
+endsolid wall
+solid inlet_2
+facet normal -1 0 0
+ outer loop
+  vertex 0 0 -10
+  vertex 0 0 10
+  vertex 0 10 10
+ endloop
+endfacet
+facet normal -1 0 0
+ outer loop
+  vertex 0 0 -10
+  vertex 0 10 10
+  vertex 0 10 -10
+ endloop
+endfacet
+endsolid inlet_2
+solid mini_wall
+facet normal 1 0 0
+ outer loop
+  vertex 25 4 -4
+  vertex 25 4 4
+  vertex 25 -4 4
+ endloop
+endfacet
+facet normal 1 0 0
+ outer loop
+  vertex 25 4 -4
+  vertex 25 -4 4
+  vertex 25 -4 -4
+ endloop
+endfacet
+facet normal -1 0 0
+ outer loop
+  vertex 35 -4 4
+  vertex 35 4 4
+  vertex 35 4 -4
+ endloop
+endfacet
+facet normal -1 0 0
+ outer loop
+  vertex 35 -4 4
+  vertex 35 4 -4
+  vertex 35 -4 -4
+ endloop
+endfacet
+facet normal 0 1 0
+ outer loop
+  vertex 25 -4 4
+  vertex 35 -4 4
+  vertex 35 -4 -4
+ endloop
+endfacet
+facet normal 0 1 0
+ outer loop
+  vertex 25 -4 4
+  vertex 35 -4 -4
+  vertex 25 -4 -4
+ endloop
+endfacet
+facet normal 0 -1 0
+ outer loop
+  vertex 35 4 -4
+  vertex 35 4 4
+  vertex 25 4 4
+ endloop
+endfacet
+facet normal 0 -1 0
+ outer loop
+  vertex 35 4 -4
+  vertex 25 4 4
+  vertex 25 4 -4
+ endloop
+endfacet
+facet normal 0 0 1
+ outer loop
+  vertex 35 -4 -4
+  vertex 35 4 -4
+  vertex 25 4 -4
+ endloop
+endfacet
+facet normal 0 0 1
+ outer loop
+  vertex 35 -4 -4
+  vertex 25 4 -4
+  vertex 25 -4 -4
+ endloop
+endfacet
+facet normal 0 0 -1
+ outer loop
+  vertex 25 4 4
+  vertex 35 4 4
+  vertex 35 -4 4
+ endloop
+endfacet
+facet normal 0 0 -1
+ outer loop
+  vertex 25 4 4
+  vertex 35 -4 4
+  vertex 25 -4 4
+ endloop
+endfacet
+endsolid mini_wall

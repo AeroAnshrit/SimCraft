@@ -43,12 +43,12 @@ partial class Workbench {
         DockIn(layout,request,Dock.Bottom);
         transcript=new TextBox{IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,BorderThickness=new Thickness(0),Margin=new Thickness(12)};
         layout.Children.Add(transcript);
-        Chat("Commands\npipe example  ·  mesh  ·  setup  ·  solve\nresults  ·  paraview  ·  status\ninlet 0.0005   or   viscosity 1e-6\n\nSelect Codex for natural language. Only a single supported action can run per message.");
+        Chat("Commands\npipe example  ·  mesh  ·  fluid mesh  ·  setup  ·  solve\nresults  ·  paraview  ·  status\ninlet 0.0005   or   viscosity 1e-6\n\nSelect Codex for natural language. Only a single supported action can run per message.");
         Chat(State());
         assistant.Closed+=(s,e)=>{assistant=null;};assistant.Show();request.Focus();
     }
     string State(){
-        if(!geometryPresent)return "No active geometry";
+        if(!geometryPresent)return "No active geometry";if(internalOnly)return surface==""?"Invalid STL":"Internal flow • "+CoordinateText()+" mm • "+(fluidCase==""?"preview":"checked mesh");
         string s=Pipe?"Pipe "+Dimensions()+", "+axial+" × "+radial+", inlet "+inlet+" m/s, ν "+viscosity+" m²/s, Re "+Reynolds.ToString("G5"):
             "Couette • "+rows+" rows, wall "+speed+" m/s, ν "+nu+" m²/s";
         if(busy)return s+" • running";
@@ -65,7 +65,7 @@ partial class Workbench {
             WorkingDirectory=work,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
         using(var child=Process.Start(info)){
             var output=child.StandardOutput.ReadToEndAsync();var error=child.StandardError.ReadToEndAsync();
-            string context="You are SimCraft's CFD planner. Do not use tools. Reply with exactly one line. For an action return exactly one command: pipe example, mesh, setup, solve, results, paraview, status, inlet NUMBER (m/s), viscosity NUMBER (m2/s). For questions or unsupported actions return a short explanation starting with answer: . Do not claim to have run actions. State: "+State()+"\nUser: "+prompt;
+            string context="You are SimCraft's CFD planner. Do not use tools. Reply with exactly one line. For an action return exactly one command: pipe example, mesh, fluid mesh, setup, solve, results, paraview, status, inlet NUMBER (m/s), viscosity NUMBER (m2/s). For questions or unsupported actions return a short explanation starting with answer: . Do not claim to have run actions. State: "+State()+"\nUser: "+prompt;
             byte[] bytes=Encoding.UTF8.GetBytes(context);await child.StandardInput.BaseStream.WriteAsync(bytes,0,bytes.Length);child.StandardInput.Close();
             if(!await Task.Run(()=>child.WaitForExit(90000))){child.Kill();throw new Exception("Codex timed out.");}
             await output;await error;
@@ -89,7 +89,7 @@ partial class Workbench {
     async Task ActionFor(string input,bool review){
         string cmd=input.Trim().ToLowerInvariant();
         if(cmd=="status"){Chat(State());return;}
-        if(!Regex.IsMatch(cmd,@"^(pipe example|mesh|setup|solve|results|paraview|(inlet|viscosity) [0-9]+(\.[0-9]+)?(e[+-]?[0-9]+)?)$")){
+        if(!Regex.IsMatch(cmd,@"^(pipe example|mesh|fluid mesh|setup|solve|results|paraview|(inlet|viscosity) [0-9]+(\.[0-9]+)?(e[+-]?[0-9]+)?)$")){
             Chat("Unsupported command. Use the listed controls or switch to Codex.");return;
         }
         if(cmd!="pipe example"&&!geometryPresent){Chat("Restore the system first.");return;}
@@ -98,12 +98,13 @@ partial class Workbench {
         switch(cmd){
             case "pipe example":await LoadExample();break;
             case "mesh":OpenMesh();break;
+            case "fluid mesh":FluidEditor();break;
             case "setup":Select(2);break;
             case "solve":await Run(false);break;
             case "results":Select(4);break;
             case "paraview":ParaView();break;
             default:
-                if(!Pipe){Chat("Open a pipe first.");return;}
+                if(!Pipe||internalOnly){Chat("Open a pipe first.");return;}
                 double val=double.Parse(cmd.Split(' ')[1],System.Globalization.CultureInfo.InvariantCulture);
                 if(Fluid(cmd.StartsWith("inlet")?val:inlet,cmd.StartsWith("viscosity")?val:viscosity)){selected=2;Refresh();}else Chat(status.Text);
                 break;

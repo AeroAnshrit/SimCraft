@@ -1,0 +1,40 @@
+name: Assemble portable Windows release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing GitHub release with SimCraft-Core.zip
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Get tested application
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release download "$TAG" -p SimCraft-Core.zip
+      - name: Download official Windows x64 archives
+        run: |
+          curl --retry 4 -fsSL https://github.com/tangency-labs/solidcraft/releases/download/v0.68.0/solidcraft-0.68.0-windows-x64-portable.zip -o sc.zip
+          curl --retry 4 -fsSL https://www.paraview.org/files/v6.2/ParaView-6.2.0-Windows-Python3.12-msvc2017-AMD64.zip -o pv.zip
+          test "$(stat -c '%s' pv.zip)" = 1392860131
+          sha256sum pv.zip sc.zip
+      - name: Preserve both application trees and verify ZIP
+        run: |
+          python3 packaging/bundle.py SimCraft-Core.zip sc.zip pv.zip SimCraft-Windows-x64.zip
+          sha256sum SimCraft-Core.zip SimCraft-Windows-x64.zip > SHA256SUMS.txt
+      - name: Attach full build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" SimCraft-Windows-x64.zip SHA256SUMS.txt

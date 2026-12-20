@@ -46,7 +46,7 @@ partial class Workbench {
             a.Children.Add(Btn("E81E","Water ν = 1e-6",()=>{if(!busy)fields[2].Text="0.000001";}));
             p.Children.Add(Btn("E72A","Next: Solution",()=>Select(3)));
         }else if(!graph){
-            Prop(p,"Solver","simpleFoam • SIMPLE");Prop(p,"Mesh",axial+" × "+radial+" × 1");
+            Prop(p,"Solver","simpleFoam • SIMPLE");Prop(p,"Mesh",(Edges(axial,inletFactor,outletFactor).Length-1)+" × "+(Edges(radial,1,wallFactor).Length-1)+" × 1");
             Prop(p,"Inlet (m/s)",inlet.ToString());Prop(p,"Residual targets","U, p ≤ 1e-6");
             Prop(p,"Status",busy?"Running…":report==null?"Ready":(bool)report["converged"]?"Converged":"Iteration limit");
             if(!busy)p.Children.Add(Btn("E768","Check mesh and solve",()=>Launch(false),blue,true));
@@ -68,15 +68,15 @@ partial class Workbench {
     void ViewPipe(string dir,Dictionary<string,object> data,bool saved){
         var pars=(Dictionary<string,object>)data["inputs"];
         int n=Convert.ToInt32(pars["axial"]),m=Convert.ToInt32(pars["radial"]);
-        var a=File.ReadLines(Path.Combine(dir,"profile.csv")).Skip(1).Take(129)
+        var a=File.ReadLines(Path.Combine(dir,"profile.csv")).Skip(1).Take(257)
             .Select(s=>s.Split(',').Select(z=>double.Parse(z,CultureInfo.InvariantCulture)).ToArray()).ToArray();
         double r=Convert.ToDouble(pars["radius"]),l=Convert.ToDouble(pars["length"]),u=Convert.ToDouble(pars["inlet"]),v=Convert.ToDouble(pars["viscosity"]);
-        if(n<4||n>500||m<3||m>128||a.Length!=m||a.Any(row=>row.Length!=3||row.Any(x=>!(Math.Abs(x)<200)))||
+        if(n<4||n>500||m<3||m>128||a.Length!=Edges(m,1,Factor(pars,"wallFactor")).Length-1||a.Any(row=>row.Length!=3||row.Any(x=>!(Math.Abs(x)<200)))||
            !(r>=.01&&r<=100000&&l>=.01&&l<=100000&&u>=1e-6&&u<=1&&v>=1e-8&&v<=.01)||
            !(data["passed"] is bool)||!(data["converged"] is bool))throw new Exception("Invalid pipe report.");
         foreach(string key in new[]{"iterations","outlet_mean","near_axis","flow_imbalance","profile_difference"})Convert.ToDouble(data[key]);
         if(saved){Unlink();archive=true;systemPresent=geometryPresent=true;}
-        radius=r;length=l;axial=n;radial=m;inlet=u;viscosity=v;
+        Factors(pars);radius=r;length=l;axial=n;radial=m;inlet=u;viscosity=v;
         folder=meshDir=dir;report=data;profile=a;selected=4;
         quality="Solved case • "+n*m+" cells";
         Say(((bool)data["passed"]?"Convergence and flow checks passed":"Review solver log")+"   •   Re "+Reynolds.ToString("G4")+"   •   "+data["iterations"]+" iterations");
@@ -87,7 +87,7 @@ partial class Workbench {
         if(length<=0||(!archive&&File.GetLastWriteTimeUtc(linked)!=stamp)){Say("Wait for a valid CAD link.");return;}
         busy=true;selected=3;report=null;Refresh();Say("Regenerating a checked mesh and solving steady pipe flow…");
         try{
-            var input=json.Serialize(new {length,radius,axial,radial,inlet,viscosity});
+            var input=json.Serialize(new {length,radius,axial,radial,inlet,viscosity,inletFactor,outletFactor,wallFactor});
             var text=await ExecFile(Solver,"pipe \""+input.Replace("\"","\\\"")+"\"");
             if(!archive&&File.GetLastWriteTimeUtc(linked)!=stamp)throw new Exception("Design changed during solve. Run again.");
             var data=json.Deserialize<Dictionary<string,object>>(text);
@@ -97,10 +97,15 @@ partial class Workbench {
     }
     void ParaView(){
         if(!geometryPresent||busy||importing||!Apply())return;
+        if(internalOnly&&fluidCase!=""){LaunchViewer(fluidCase,true);return;}
         if(report==null){Say("Solve first or load a report.");return;}
+        LaunchViewer(folder,false);
+    }
+    void LaunchViewer(string source,bool grid){
         Try(()=>{
-            string file=Path.Combine(folder,"case.foam");
+            string file=Path.Combine(source,"case.foam");
             if(!File.Exists(file))throw new Exception("case.foam is missing.");
+            string portable=Path.Combine(root,"apps","ParaView","bin","paraview.exe");if(File.Exists(portable))pv=portable;
             if(!File.Exists(pv)){
                 foreach(var key in new[]{Registry.LocalMachine,Registry.CurrentUser}){
                     using(var apps=key.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")){
@@ -121,10 +126,10 @@ partial class Workbench {
                 var d=new OpenFileDialog{Filter="ParaView|paraview.exe",Title="Locate ParaView"};
                 if(d.ShowDialog()!=true)return;pv=d.FileName;
             }
-            string script=Path.Combine(root,"gui","view.py");
+            string script=Path.Combine(root,"gui",grid?"grid.py":"view.py");
             var start=new ProcessStartInfo(pv,"--script=\""+script+"\""){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(pv)};
             start.EnvironmentVariables["SIMCRAFT_FOAM"]=file;
-            Process.Start(start).Dispose();Say("Opening final velocity in ParaView   •   "+Path.GetFileName(folder));
+            Process.Start(start).Dispose();Say("Opening ParaView   •   "+Path.GetFileName(source));
         });
     }
 }

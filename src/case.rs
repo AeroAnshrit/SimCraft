@@ -1,5 +1,7 @@
 use std::{fs, io, path::Path};
-pub fn generate(dir: &Path, n: usize, speed: f64, nu: f64) -> io::Result<()> {
+pub fn generate(dir: &Path, grid: &crate::sizing::Grid, speed: f64, nu: f64) -> io::Result<()> {
+    let n = grid.count;
+    let grade = &grid.spec;
     for folder in ["0", "system", "constant"] {
         fs::create_dir(dir.join(folder))?;
     }
@@ -19,7 +21,7 @@ pub fn generate(dir: &Path, n: usize, speed: f64, nu: f64) -> io::Result<()> {
             r#"
 scale 0.01;
 vertices ((0 0 0)(1 0 0)(1 1 0)(0 1 0)(0 0 0.1)(1 0 0.1)(1 1 0.1)(0 1 0.1));
-blocks (hex (0 1 2 3 4 5 6 7) (4 {n} 1) simpleGrading (1 1 1));
+blocks (hex (0 1 2 3 4 5 6 7) (4 {n} 1) simpleGrading (1 {grade} 1));
 boundary (
 left {{ type cyclic; neighbourPatch right; faces ((0 4 7 3)); }}
 right {{ type cyclic; neighbourPatch left; faces ((1 2 6 5)); }}
@@ -56,7 +58,7 @@ top {{ type zeroGradient; }} bottom {{ type zeroGradient; }} }}"
         "dictionary",
         &format!("nu [0 2 -1 0 0 0 0] {nu};"),
     )?;
-    let steps = steps(n);
+    let steps = steps(grid.equivalent);
     let dt = 2e-5 / (nu * steps as f64);
     dict(
         "controlDict",
