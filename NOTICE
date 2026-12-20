@@ -1,0 +1,3 @@
+vendor/mcp-server/src is from https://github.com/tangency-labs/solidcraft/tree/aedad533f4f17cc75aff3f2fb2a4ad46e213375f/crates/mcp-server
+Copyright (c) 2026 SolidCraft contributors. Used under MIT (vendor/mcp-server/LICENSE-MIT).
+Standalone Cargo manifest supplied by SimCraft. OpenFOAM is an external dependency and is not distributed here.
